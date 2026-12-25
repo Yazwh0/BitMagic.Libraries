@@ -36,6 +36,20 @@ public class AsmVariable : IAsmVariable
     /// </summary>
     public string? AliasOf { get; set; } = null;
     /// <summary>
+    /// The layout, for a struct instance (<see cref="VariableDataType.Struct"/>), a pointer to a struct
+    /// (<see cref="VariableDataType.StructPtr"/>), or a struct's own name (<see cref="StructType"/>).
+    /// </summary>
+    public StructDefinition? Struct { get; set; } = null;
+    /// <summary>
+    /// Set on the name of a `.struct` itself: a constant, its size, that's also usable as a type.
+    /// </summary>
+    public bool StructType { get; set; } = false;
+    /// <summary>
+    /// Set on the names made for a struct instance's fields (`player:frame`). The debugger shows
+    /// them under the instance, not as variables of their own.
+    /// </summary>
+    public bool StructField { get; set; } = false;
+    /// <summary>
     /// Labels (`.name:`, `.:`) and operand labels: private outside their scope unless exported.
     /// An export of a label takes its type, but is a name in its own right, so isn't one.
     /// </summary>

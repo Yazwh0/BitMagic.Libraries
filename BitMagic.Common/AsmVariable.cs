@@ -50,6 +50,17 @@ public class AsmVariable : IAsmVariable
     /// </summary>
     public bool StructField { get; set; } = false;
     /// <summary>
+    /// Set on a struct's size and field offsets (`Sprite:size`, `Sprite:frame`), and its name. They're small numbers,
+    /// not addresses, so aren't offered as the name for an address.
+    /// </summary>
+    public bool StructOffset { get; set; } = false;
+    /// <summary>
+    /// Set on the names the machine's register structs add (`VERA`, `VERA:CTRL`, `VeraRegisters`). They're newer than
+    /// the code that may use the same names for its own, so the compiler only settles on one in the final pass, once
+    /// the code's own names are all known.
+    /// </summary>
+    public bool FromMachine { get; set; } = false;
+    /// <summary>
     /// Labels (`.name:`, `.:`) and operand labels: private outside their scope unless exported.
     /// An export of a label takes its type, but is a name in its own right, so isn't one.
     /// </summary>

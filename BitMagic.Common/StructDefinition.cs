@@ -34,6 +34,11 @@ public class StructField
     public bool Array { get; set; }
 
     /// <summary>
+    /// The fields of one `.union` share a number, and an offset. Null outside a union.
+    /// </summary>
+    public int? Union { get; set; }
+
+    /// <summary>
     /// For a field that is a struct, or a pointer to one, its layout.
     /// </summary>
     public StructDefinition? Struct { get; set; }
@@ -47,6 +52,15 @@ public class StructField
     /// Bytes the field takes up, all elements.
     /// </summary>
     public int Size => VariableDataType == VariableDataType.FixedStrings ? Length : ElementSize * (Array ? Length : 1);
+}
+
+/// <summary>
+/// A machine that defines structs over its hardware, eg VERA's registers.
+/// </summary>
+public interface IMachineStructs
+{
+    /// <summary>The struct types, and an instance of each at a fixed address.</summary>
+    IEnumerable<(StructDefinition Definition, string Instance, int Address)> Structs { get; }
 }
 
 public static class VariableDataTypes

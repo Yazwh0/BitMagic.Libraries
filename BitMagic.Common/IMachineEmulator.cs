@@ -42,7 +42,11 @@ namespace BitMagic.Common
         LongPtr,
         UlongPtr,
         StringPtr,
-        FixedStringsPtr
+        FixedStringsPtr,
+
+        // added at the end, so the values above keep their numbers
+        Struct,
+        StructPtr
     }
 
     public enum Visibility

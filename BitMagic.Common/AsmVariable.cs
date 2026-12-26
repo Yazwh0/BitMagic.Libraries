@@ -61,6 +61,10 @@ public class AsmVariable : IAsmVariable
     /// </summary>
     public bool FromMachine { get; set; } = false;
     /// <summary>
+    /// Set on a `.vramvar`, and its fields: its value is an address in VRAM, not one the CPU can reach.
+    /// </summary>
+    public bool Vram { get; set; } = false;
+    /// <summary>
     /// Labels (`.name:`, `.:`) and operand labels: private outside their scope unless exported.
     /// An export of a label takes its type, but is a name in its own right, so isn't one.
     /// </summary>

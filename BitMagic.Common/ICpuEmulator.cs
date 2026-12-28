@@ -36,6 +36,11 @@ public interface ICpu
     /// it isn't known.
     /// </summary>
     bool FollowSettings(ICpuOpCode opCode, int? operand, CpuSettingsState state) => true;
+
+    /// <summary>
+    /// The settings when the CPU's flags are these, as they're pushed.
+    /// </summary>
+    CpuSettings SettingsFromFlags(byte flags) => CpuSettings.Default(Settings);
 }
 
 /// <summary>

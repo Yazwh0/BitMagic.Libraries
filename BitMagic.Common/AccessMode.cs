@@ -153,17 +153,31 @@ public sealed class AccessMode
     }
 
     /// <summary>A parameter as it's written, eg $1234.</summary>
-    public string ValueText(int index, int value) => Parameters[index] switch
+    public string ValueText(int index, int value) => Hex(value, Parameters[index].Kind == ParameterKind.Relative ? 2 : Parameters[index].Bytes);
+
+    private static string Hex(int value, int bytes) => bytes switch
     {
-        { Kind: ParameterKind.Relative } or { Bytes: 2 } => $"${value:X4}",
-        { Bytes: 1 } => $"${value & 0xff:X2}",
-        { Bytes: 3 } => $"${value:X6}",
+        1 => $"${value & 0xff:X2}",
+        2 => $"${value:X4}",
+        3 => $"${value:X6}",
         _ => $"${value:X8}"
     };
 
     /// <summary>The parameters as they're written, from their bytes as one number.</summary>
     public string Text(int operand, int address, int opCodeLength = 1) =>
         Text(Values(operand, address, opCodeLength).Select((value, i) => ValueText(i, value)).ToArray());
+
+    /// <summary>
+    /// The parameters as they're written, when the CPU's settings are these. The operand can be more bytes than it needs.
+    /// </summary>
+    public string Text(int operand, int address, int opCodeLength, CpuSettings settings)
+    {
+        if (Parameters.Count != 1 || Parameters[0].Kind == ParameterKind.Relative)
+            return Text(operand, address, opCodeLength);
+
+        var bytes = Parameters[0].BytesFor(settings);
+        return Text(Hex(bytes < 4 ? operand & ((1 << (bytes * 8)) - 1) : operand, bytes));
+    }
 
     /// <summary>The parameters as they're written, with text for each, such as a symbol.</summary>
     public string Text(params string[] values) => string.Format(Format, values.Cast<object>().ToArray());

@@ -36,11 +36,6 @@ public interface ICpu
     /// it isn't known.
     /// </summary>
     bool FollowSettings(ICpuOpCode opCode, int? operand, CpuSettingsState state) => true;
-
-    /// <summary>
-    /// The settings when the CPU's flags are these, as they're pushed.
-    /// </summary>
-    CpuSettings SettingsFromFlags(byte flags) => CpuSettings.Default(Settings);
 }
 
 /// <summary>
@@ -51,6 +46,12 @@ public sealed record CpuInstruction(IReadOnlyList<byte> OpCode, string Code, Acc
 {
     /// <summary>With the CPU's settings at their defaults.</summary>
     public int Length => OpCode.Count + Mode.Bytes;
+
+    /// <summary>The CPU's settings that change what it does.</summary>
+    public IReadOnlyList<CpuSetting> UsesSettings { get; init; } = [];
+
+    /// <summary>For a Call, how many bytes of return address it pushes.</summary>
+    public int ReturnSize { get; init; } = 2;
 }
 
 /// <summary>

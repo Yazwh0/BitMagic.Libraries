@@ -155,6 +155,9 @@ public sealed class AccessMode
     /// <summary>A parameter as it's written, eg $1234.</summary>
     public string ValueText(int index, int value) => Hex(value, Parameters[index].Kind == ParameterKind.Relative ? 2 : Parameters[index].Bytes);
 
+    /// <summary>A parameter as it's written, at the size it is when the CPU's settings are these.</summary>
+    public string ValueText(int index, int value, CpuSettings settings) => Parameters[index].SizedBy == null ? ValueText(index, value) : Hex(value, Parameters[index].BytesFor(settings));
+
     private static string Hex(int value, int bytes) => bytes switch
     {
         1 => $"${value & 0xff:X2}",

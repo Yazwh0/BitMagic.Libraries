@@ -8,7 +8,11 @@ namespace BitMagic.Common;
 /// Something about a CPU that the program changes as it runs, and that the compiler has to know to make the right code. eg
 /// the size of the 65816's accumulator. Name is how it's described, eg "A". It starts as the first of its values.
 /// </summary>
-public sealed record CpuSetting(string Name, params CpuSettingValue[] Values);
+public sealed record CpuSetting(string Name, params CpuSettingValue[] Values)
+{
+    /// <summary>The bit of the status register it is, which is set for the first value and clear for the second.</summary>
+    public byte Flag { get; init; }
+}
 
 /// <summary>
 /// One of a setting's values. Word is what it's called in the source, as a directive (.a16) and on a .proc. Text is how it's
@@ -39,6 +43,10 @@ public sealed class CpuSettings : IEquatable<CpuSettings>
 
     /// <summary>None of them known.</summary>
     public static CpuSettings Unknown(IReadOnlyList<CpuSetting> settings) => All(settings, null);
+
+    /// <summary>What they are when these are the CPU's flags, as they're pushed.</summary>
+    public static CpuSettings FromFlags(IReadOnlyList<CpuSetting> settings, byte flags) => settings.Count == 0 ? None :
+        new(settings, settings.Select(i => (int?)((flags & i.Flag) != 0 ? 0 : 1)).ToArray());
 
     private static CpuSettings All(IReadOnlyList<CpuSetting> settings, int? value) =>
         settings.Count == 0 ? None : new(settings, Enumerable.Repeat(value, settings.Count).ToArray());
@@ -98,6 +106,73 @@ public sealed class CpuSettings : IEquatable<CpuSettings>
 /// <param name="Entry">What it needs, null where any will do.</param>
 /// <param name="Exit">What they are after it, null where it leaves the caller's. All null if there's no telling.</param>
 public sealed record RoutineSettings(CpuSettings Entry, CpuSettings? Exit);
+
+/// <summary>
+/// The CPU's settings and an instruction, as they're kept with its address in the emulator (the top byte of Breakpoints) and in
+/// the compiler's debug data: what it needs them to be, and what they were when it last ran. There's a bit for each setting,
+/// which is set for its first value, with the last setting as bit 0. There's room for two.
+/// </summary>
+public static class CodeSettings
+{
+    public const int Shift = 24;
+
+    private const uint Needs = 0b0000_0011;
+    private const int ValuesShift = 2;
+    private const uint Kernal = 0b0001_0000;
+    private const uint Ran = 0b0010_0000;
+    private const int RanShift = 6;
+
+    /// <summary>All of what an address needs, so not what it ran with.</summary>
+    public const uint NeedsMask = (Needs | Needs << ValuesShift | Kernal) << Shift;
+
+    /// <summary>
+    /// For an instruction that needs these settings, where they're known. If it's the kernal's it needs whatever else that does
+    /// too: on a 65816 the direct page has to be at $0000, and the stack in page 1.
+    /// </summary>
+    public static uint ForNeeds(CpuSettings settings, bool kernal = false)
+    {
+        uint needs = 0, values = 0;
+        var count = settings.Settings.Count;
+
+        for (var i = 0; i < count; i++)
+        {
+            if (settings[settings.Settings[i]] is not { } value)
+                continue;
+
+            var bit = 1u << (count - 1 - i);
+            needs |= bit;
+            if (value == 0)
+                values |= bit;
+        }
+
+        return (needs | values << ValuesShift | (kernal ? Kernal : 0)) << Shift;
+    }
+
+    public static bool HasNeeds(uint flags) => (flags >> Shift & (Needs | Kernal)) != 0;
+    public static bool NeedsKernal(uint flags) => (flags >> Shift & Kernal) != 0;
+
+    /// <summary>What the instruction needs, where that's known.</summary>
+    public static CpuSettings GetNeeds(IReadOnlyList<CpuSetting> settings, uint flags) =>
+        Get(settings, flags >> Shift & Needs, flags >> (Shift + ValuesShift));
+
+    /// <summary>What they were the last time it ran, or null if it hasn't.</summary>
+    public static CpuSettings? GetRanWith(IReadOnlyList<CpuSetting> settings, uint flags) =>
+        (flags >> Shift & Ran) == 0 ? null : Get(settings, Needs, flags >> (Shift + RanShift));
+
+    private static CpuSettings Get(IReadOnlyList<CpuSetting> settings, uint known, uint values)
+    {
+        var toReturn = CpuSettings.Unknown(settings);
+
+        for (var i = 0; i < settings.Count; i++)
+        {
+            var bit = 1u << (settings.Count - 1 - i);
+            if ((known & bit) != 0)
+                toReturn = toReturn.With(settings[i], (values & bit) != 0 ? 0 : 1);
+        }
+
+        return toReturn;
+    }
+}
 
 /// <summary>
 /// Follows a CPU's settings through the code, a line at a time from top to bottom.

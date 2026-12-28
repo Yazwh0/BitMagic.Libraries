@@ -88,6 +88,12 @@ public interface ICpuOpCode
     IReadOnlyList<CpuInstruction> Instructions { get; }
 
     InstructionFlow Flow { get; }
+
+    /// <summary>What it does, for the editor to show. Empty if nobody has said.</summary>
+    string Description { get; }
+
+    /// <summary>The flags it changes, eg "N Z". Empty if it doesn't.</summary>
+    string Flags { get; }
 }
 
 public interface IFlags

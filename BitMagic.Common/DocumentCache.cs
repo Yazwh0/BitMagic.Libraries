@@ -7,7 +7,7 @@ using System.Threading.Tasks;
 
 namespace BitMagic.Common;
 
-public class DocumentCache : IDisposable
+public class DocumentCache
 {
     public static DocumentCache Instance { get; set; } = new();
 
@@ -39,9 +39,10 @@ public class DocumentCache : IDisposable
         if (Find(filename) is { } sourceFile)
             return sourceFile.GetLines();
 
+        var lastWrite = File.GetLastWriteTimeUtc(filename); // before reading, so a change while it's read isn't missed
         var content = await File.ReadAllTextAsync(filename);
         var lines = content.Split(new[] { "\r\n", "\r", "\n" }, StringSplitOptions.None);
-        SetFileContent(filename, lines);
+        SetFileContent(filename, lines, lastWrite);
         return lines;
     }
 
@@ -51,124 +52,91 @@ public class DocumentCache : IDisposable
         await File.WriteAllLinesAsync(filename, content);
     }
 
-    public void SetFileContent(string filename, IReadOnlyList<string> content)
+    public void SetFileContent(string filename, IReadOnlyList<string> content) =>
+        SetFileContent(filename, content, File.GetLastWriteTimeUtc(filename));
+
+    private void SetFileContent(string filename, IReadOnlyList<string> content, DateTime lastWrite)
     {
         lock (_files)
         {
             if (_files.TryGetValue(filename, out var sourceFile))
             {
-                sourceFile.Lines = content.ToArray();
+                sourceFile.SetLines(content.ToArray(), lastWrite);
                 return;
             }
 
-            _files.Add(filename, new SourceFile(filename, content.ToArray()));
+            sourceFile = new SourceFile(filename);
+            sourceFile.SetLines(content.ToArray(), lastWrite);
+            _files.Add(filename, sourceFile);
         }
     }
 
     public async Task UpdateFile(string filename)
     {
-        SourceFile? removed;
-
         lock (_files)
-            _files.Remove(filename, out removed);
-
-        removed?.Dispose();
+            _files.Remove(filename);
 
         await AddFile(filename);
     }
 
     public bool IsInCache(string filename) => Find(filename) != null;
 
-    public void Dispose()
+    // The disk is checked each time a file is asked for, rather than watched: Linux only allows 128 watchers by default.
+    private sealed class SourceFile
     {
-        lock (_files)
-        {
-            foreach (var i in _files)
-                i.Value.Dispose();
-        }
-    }
-
-    private sealed class SourceFile : IDisposable
-    {
-        public string Filename { get; }
+        private readonly object _lock = new();
         private string[] _lines = [];
-        public string[] Lines
-        {
-            get => _lines;
-            set
-            {
-                _lines = value;
-                ReadTime = DateTime.Now;
-            }
-        }
+        private DateTime _lastWrite; // of the file on disk, when the lines were set
 
-        public DateTime ReadTime { get; private set; }
-        private FileSystemWatcher? _watcher = null;
-        private Timer? _debounceTimer;
+        public string Filename { get; }
 
         public SourceFile(string filename)
         {
             Filename = filename;
-            ReadTime = DateTime.MinValue;
         }
 
-        public SourceFile(string filename, string[] lines)
+        /// <summary>
+        /// These are used until the file on disk next changes, eg for changes in an editor that aren't saved yet.
+        /// </summary>
+        public void SetLines(string[] lines, DateTime lastWrite)
         {
-            Filename = filename;
-            Lines = lines;
-            SetupFileWatcher();
+            lock (_lock)
+            {
+                _lastWrite = lastWrite;
+                _lines = lines;
+            }
         }
 
         public string[] GetLines()
         {
-            if (File.GetLastWriteTime(Filename) > ReadTime)
+            lock (_lock)
             {
-                Console.WriteLine($"File {Filename} has been modified since last read. Reloading...");
-                Lines = File.ReadAllLines(Filename);
-            }
+                var lastWrite = File.GetLastWriteTimeUtc(Filename);
 
-            return Lines;
+                if (lastWrite != _lastWrite && File.Exists(Filename))
+                {
+                    Console.WriteLine($"File {Filename} has been modified since last read. Reloading...");
+
+                    // if it can't be read, keep what we have and try again next time
+                    if (TryReadFileWithRetry(Filename) is { } lines)
+                    {
+                        _lastWrite = lastWrite;
+                        _lines = lines;
+                    }
+                    else
+                    {
+                        Console.WriteLine($"Failed to reload file {Filename} after multiple attempts.");
+                    }
+                }
+
+                return _lines;
+            }
         }
 
         public async Task Load()
         {
-            Lines = await File.ReadAllLinesAsync(Filename);
-            SetupFileWatcher();
-        }
-
-        private void SetupFileWatcher()
-        {
-            var directory = Path.GetDirectoryName(Filename)!;
-            var fileName = Path.GetFileName(Filename);
-
-            _watcher = new FileSystemWatcher(directory, fileName)
-            {
-                NotifyFilter = NotifyFilters.LastWrite |
-                               NotifyFilters.Size
-            };
-
-            _watcher.Changed += _watcher_Changed;
-            _watcher.EnableRaisingEvents = true;
-        }
-
-        private void _watcher_Changed(object sender, FileSystemEventArgs e)
-        {
-            _debounceTimer?.Dispose();
-
-            _debounceTimer = new Timer(_ =>
-            {
-                Console.WriteLine($"File {Filename} has changed. Reloading...");
-                var lines = TryReadFileWithRetry(Filename);
-                if (lines != null)
-                {
-                    Lines = lines;
-                    Console.WriteLine($"File {Filename} reloaded successfully.");
-                }
-                else
-                {
-                    Console.WriteLine($"Failed to reload file {Filename} after multiple attempts.");
-                }
-            }, null, 100, Timeout.Infinite);
+            var lastWrite = File.GetLastWriteTimeUtc(Filename);
+            SetLines(await File.ReadAllLinesAsync(Filename), lastWrite);
         }
 
         private static string[]? TryReadFileWithRetry(string path, int retries = 10, int delayMs = 50)
@@ -190,16 +158,6 @@ public class DocumentCache : IDisposable
             }
 
             return null;
-        }
-
-        public void Dispose()
-        {
-            if (_watcher != null)
-            {
-                _watcher.Changed -= _watcher_Changed;
-                _watcher.Dispose();
-                _debounceTimer?.Dispose();
-            }
         }
     }
 }

@@ -11,27 +11,33 @@ public class DocumentCache : IDisposable
 {
     public static DocumentCache Instance { get; set; } = new();
 
+    // locked while it's used, as builds can run at the same time
     private readonly Dictionary<string, SourceFile> _files = new();
+
+    private SourceFile? Find(string filename)
+    {
+        lock (_files)
+            return _files.GetValueOrDefault(filename);
+    }
 
     public string[] GetFile(string filename)
     {
-        if (_files.TryGetValue(filename, out var sourceFile))
-            return sourceFile.GetLines();
-
-        return [];
+        return Find(filename)?.GetLines() ?? [];
     }
 
     public async Task AddFile(string filename)
     {
         var toAdd = new SourceFile(filename);
         await toAdd.Load();
-        _files.Add(filename, toAdd);
+
+        lock (_files)
+            _files.Add(filename, toAdd);
     }
 
     public async Task<string[]> ReadAllTextAsync(string filename)
     {
-        if (_files.ContainsKey(filename))
-            return _files[filename].GetLines();
+        if (Find(filename) is { } sourceFile)
+            return sourceFile.GetLines();
 
         var content = await File.ReadAllTextAsync(filename);
         var lines = content.Split(new[] { "\r\n", "\r", "\n" }, StringSplitOptions.None);
@@ -47,31 +53,39 @@ public class DocumentCache : IDisposable
 
     public void SetFileContent(string filename, IReadOnlyList<string> content)
     {
-        if (_files.ContainsKey(filename))
+        lock (_files)
         {
-            _files[filename].Lines = content.ToArray();
-            return;
-        }
+            if (_files.TryGetValue(filename, out var sourceFile))
+            {
+                sourceFile.Lines = content.ToArray();
+                return;
+            }
 
-        _files.Add(filename, new SourceFile(filename, content.ToArray()));
+            _files.Add(filename, new SourceFile(filename, content.ToArray()));
+        }
     }
 
     public async Task UpdateFile(string filename)
     {
-        if (_files.Remove(filename, out var removed))
-        {
-            removed.Dispose();
-        }
+        SourceFile? removed;
+
+        lock (_files)
+            _files.Remove(filename, out removed);
+
+        removed?.Dispose();
 
         await AddFile(filename);
     }
 
-    public bool IsInCache(string filename) => _files.ContainsKey(filename);
+    public bool IsInCache(string filename) => Find(filename) != null;
 
     public void Dispose()
     {
-        foreach (var i in _files)
-            i.Value.Dispose();
+        lock (_files)
+        {
+            foreach (var i in _files)
+                i.Value.Dispose();
+        }
     }
 
     private sealed class SourceFile : IDisposable

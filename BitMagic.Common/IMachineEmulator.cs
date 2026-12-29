@@ -9,6 +9,16 @@ namespace BitMagic.Common
         int Version { get; }
         IVariables Variables { get; }
         ICpu Cpu { get; }
+
+        /// <summary>
+        /// Whether a CPU with 24 bit addresses only has 64K here: the bank byte goes nowhere, so every bank is the same.
+        /// </summary>
+        bool IgnoresAddressBank => false;
+
+        /// <summary>
+        /// The CPU's settings that are needed to call this address, if it's one of the machine's own routines.
+        /// </summary>
+        RoutineSettings? GetRoutineSettings(ICpu cpu, int address) => null;
     }
 
     public enum VariableDataType
